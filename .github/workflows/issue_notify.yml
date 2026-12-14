@@ -1,29 +1,60 @@
-name: Issue Notifier
+name: Issue Notifier (Android 17 · cb)
 
 on:
   issues:
-    types:
-      - opened
+    types: [opened, reopened]
+
+permissions:
+  issues: read
+
+concurrency:
+  group: issue-notify-${{ github.event.issue.number }}
+  cancel-in-progress: true
 
 jobs:
-  issue_tracker:
+  notify:
     runs-on: ubuntu-latest
+    if: ${{ secrets.BOT_TOKEN != '' && secrets.PRIV_CHAT_ID != '' }}
     steps:
-        - name: Checkout
-          uses: actions/checkout@main
+      - name: Send Telegram Issue Alert
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.PRIV_CHAT_ID }}
+          ISSUE_NUM: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_URL: ${{ github.event.issue.html_url }}
+          ISSUE_USER: ${{ github.event.issue.user.login }}
+          ACTION_TYPE: ${{ github.event.action }}
+        run: |
+          python3 - <<'PY'
+          import os, urllib.parse, urllib.request
 
-        - name: Notify in Telegram
-          run: |
-            TgNotify() {
-              curl -s -X POST "https://api.telegram.org/bot${{ secrets.BOT_TOKEN }}/sendMessage" -d chat_id="${{ secrets.PRIV_CHAT_ID }}" \
-              -d parse_mode=Markdown \
-              -d text="${1}" \
-              -d disable_web_page_preview=true
-            }
-            
-            TgNotify "
-            #ISSUE\_TRACKER
-            *New Issue Opened at* [${{ github.repository }}](https://github.com/${{ github.repository }})
-            *Title:* \`${{ github.event.issue.title }}\`
-            *User:* [${{ github.actor }}](https://github.com/${{ github.actor }})
-            *Issue URL:* [Here](${{ github.event.issue.html_url }})"
+          token = os.environ["BOT_TOKEN"]
+          chat_id = os.environ["CHAT_ID"]
+          num = os.environ["ISSUE_NUM"]
+          title = os.environ["ISSUE_TITLE"]
+          url = os.environ["ISSUE_URL"]
+          user = os.environ["ISSUE_USER"]
+          action = os.environ["ACTION_TYPE"].upper()
+
+          text = (
+              f"#ISSUE_{action}\n"
+              f"*Project Elixir v7.0 (A17) Issue #{num}*\n"
+              f"*Title:* `{title}`\n"
+              f"*Author:* [{user}](https://github.com/{user})\n"
+              f"*Link:* [Open on GitHub]({url})"
+          )
+          data = urllib.parse.urlencode({
+              "chat_id": chat_id,
+              "parse_mode": "Markdown",
+              "disable_web_page_preview": "true",
+              "text": text,
+          }).encode("utf-8")
+          req = urllib.request.Request(
+              f"https://api.telegram.org/bot{token}/sendMessage",
+              data=data,
+              method="POST",
+          )
+          with urllib.request.urlopen(req, timeout=15) as r:
+              print("Telegram notify HTTP", r.status)
+          PY
